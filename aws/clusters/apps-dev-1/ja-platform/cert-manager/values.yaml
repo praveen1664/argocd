@@ -1,0 +1,21 @@
+crds:
+  enabled: false
+
+extraArgs:
+  - --logging-format=json
+
+tolerations:
+  - key: "node-restriction.kubernetes.io/management"
+    operator: "Exists"
+    effect: "NoSchedule"
+
+nodeSelector:
+  dedicated: management
+
+# When this flag is enabled, secrets will be automatically removed when the certificate resource is deleted.
+enableCertificateOwnerRef: false
+
+config:
+  apiVersion: controller.config.cert-manager.io/v1alpha1
+  kind: ControllerConfiguration
+  enableGatewayAPI: true

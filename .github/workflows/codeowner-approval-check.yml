@@ -1,0 +1,333 @@
+name: codeowner-approval
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate App Token
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+
+      - name: Checkout base branch CODEOWNERS
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: .github/CODEOWNERS
+          sparse-checkout-cone-mode: false
+
+      - name: Check codeowner approval
+        uses: actions/github-script@v7
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+        with:
+          script: |
+            const fs = require('fs');
+
+            // ── 1. Prod / sensitive path patterns ──────────────────────
+            const PROD_PATTERNS = [
+              /^[^/]+\/clusters\/apps-prod-[^/]+\//,
+              /^[^/]+\/clusters\/tools-prod-[^/]+\//,
+            ];
+            const SENSITIVE_PATTERNS = [
+              /^\.github\//,
+              /^aws\/root\//,
+              /^gcp\/root\//,
+              /^ovh\/root\//,
+            ];
+
+            function isProdOrSensitive(filepath) {
+              return PROD_PATTERNS.some(p => p.test(filepath))
+                  || SENSITIVE_PATTERNS.some(p => p.test(filepath));
+            }
+
+            // ── 2. Get changed files ───────────────────────────────────
+            const prNumber = context.issue.number;
+            let allFiles = [];
+            let page = 1;
+            while (true) {
+              const { data: batch } = await github.rest.pulls.listFiles({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: prNumber,
+                per_page: 100,
+                page,
+              });
+              allFiles.push(...batch);
+              if (batch.length < 100) break;
+              page++;
+            }
+
+            const prodFiles = allFiles
+              .map(f => f.filename)
+              .filter(isProdOrSensitive);
+
+            if (prodFiles.length === 0) {
+              core.info('No prod/sensitive files changed — auto-passing.');
+              await github.rest.repos.createCommitStatus({
+                owner: context.repo.owner, repo: context.repo.repo,
+                sha: context.payload.pull_request.head.sha,
+                state: 'success',
+                description: 'No prod/sensitive files changed',
+                context: 'codeowner-approval',
+              });
+              return;
+            }
+
+            core.info(`Found ${prodFiles.length} prod/sensitive file(s):`);
+            prodFiles.forEach(f => core.info(`  ${f}`));
+
+            // ── 3. Fetch invalid owners from GitHub's CODEOWNERS validation ─
+            let invalidOwners = new Set();
+            try {
+              const { data: codeownersErrors } = await github.rest.repos.codeownersErrors({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+              });
+              for (const err of codeownersErrors.errors) {
+                if (err.kind === 'Unknown owner') {
+                  // The column points to the exact invalid owner in the source line
+                  // Extract the @mention starting at that column (1-indexed)
+                  const col = err.column - 1; // convert to 0-indexed
+                  const rest = err.source.slice(col);
+                  const m = rest.match(/^@([\w/-]+)/);
+                  if (m) {
+                    invalidOwners.add(m[1].toLowerCase());
+                  }
+                }
+              }
+              if (invalidOwners.size > 0) {
+                const invalidList = [...invalidOwners].map(o => `- \`@${o}\``).join('\n');
+                const summary = `## CODEOWNERS has invalid owners\n\nThe following owners are referenced in \`.github/CODEOWNERS\` but either don't exist or don't have write access to this repository. GitHub silently ignores them, leaving those files without enforcement.\n\nPlease either remove them from CODEOWNERS or grant the teams write access:\n\n${invalidList}`;
+                core.summary.addRaw(summary);
+                await core.summary.write();
+                await github.rest.repos.createCommitStatus({
+                  owner: context.repo.owner, repo: context.repo.repo,
+                  sha: context.payload.pull_request.head.sha,
+                  state: 'failure',
+                  description: `CODEOWNERS has ${invalidOwners.size} invalid owner(s)`,
+                  context: 'codeowner-approval',
+                });
+                return;
+              }
+            } catch (err) {
+              core.warning(`Could not fetch CODEOWNERS errors: ${err.message}`);
+            }
+
+            // ── 4. Parse CODEOWNERS (last-match-wins) ──────────────────
+            const codeownersPath = '.github/CODEOWNERS';
+            const codeownersContent = fs.readFileSync(codeownersPath, 'utf8');
+
+            const rules = codeownersContent
+              .split('\n')
+              .map(line => line.replace(/#.*$/, '').trim())
+              .filter(line => line.length > 0)
+              .map(line => {
+                const parts = line.split(/\s+/);
+                const pattern = parts[0];
+                const owners = parts.slice(1).map(o =>
+                  o.replace(/^@/, '').toLowerCase()
+                );
+                return { pattern, owners, regex: patternToRegex(pattern) };
+              });
+
+            function patternToRegex(pattern) {
+              // Global catch-all
+              if (pattern === '*') return /^/;
+
+              let isDir = pattern.endsWith('/');
+              let p = pattern;
+
+              // Remove leading slash if present
+              if (p.startsWith('/')) p = p.slice(1);
+              // Remove trailing slash for processing
+              if (p.endsWith('/')) p = p.slice(0, -1);
+
+              // Escape regex special chars except * and ?
+              let regexStr = p.replace(/([.+^${}()|[\]\\])/g, '\\$1');
+
+              // Convert glob wildcards:
+              // ** → match anything including /
+              regexStr = regexStr.replace(/\*\*/g, '§DOUBLESTAR§');
+              // * → match anything except /
+              regexStr = regexStr.replace(/\*/g, '[^/]*');
+              regexStr = regexStr.replace(/§DOUBLESTAR§/g, '.*');
+              // ? → match single char except /
+              regexStr = regexStr.replace(/\?/g, '[^/]');
+
+              // Directory patterns match the dir and everything inside
+              // File patterns match the exact path
+              if (isDir) {
+                return new RegExp(`^${regexStr}(/.*)?$`);
+              }
+              // Patterns without a leading slash match at any depth
+              if (!pattern.startsWith('/')) {
+                return new RegExp(`(^|/)${regexStr}(/.*)?$`);
+              }
+              return new RegExp(`^${regexStr}(/.*)?$`);
+            }
+
+            function getOwnersForFile(filepath) {
+              let matchedOwners = [];
+              for (const rule of rules) {
+                if (rule.regex.test(filepath)) {
+                  matchedOwners = rule.owners; // last match wins
+                }
+              }
+              return matchedOwners;
+            }
+
+            // ── 5. Get approving reviewers ─────────────────────────────
+            const { data: reviews } = await github.rest.pulls.listReviews({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: prNumber,
+            });
+
+            // Build map: user → latest review state
+            const latestReviews = new Map();
+            for (const review of reviews) {
+              if (!review.user) continue;
+              const login = review.user.login.toLowerCase();
+              if (review.state === 'APPROVED' || review.state === 'DISMISSED'
+                  || review.state === 'CHANGES_REQUESTED') {
+                latestReviews.set(login, review.state);
+              }
+            }
+
+            const approvers = [...latestReviews.entries()]
+              .filter(([, state]) => state === 'APPROVED')
+              .map(([login]) => login);
+
+            core.info(`Current approvers: ${approvers.length > 0 ? approvers.join(', ') : '(none)'}`);
+
+            // ── 6. Resolve team memberships ─────────────────────────────
+            // Collect all unique valid teams referenced by prod files
+            const teamsNeeded = new Set();
+            const fileOwnerMap = new Map();
+
+            for (const file of prodFiles) {
+              const allOwners = getOwnersForFile(file);
+              // Filter out owners GitHub considers invalid
+              const owners = allOwners.filter(o => !invalidOwners.has(o));
+              fileOwnerMap.set(file, owners);
+              for (const owner of owners) {
+                if (owner.includes('/')) {
+                  teamsNeeded.add(owner);
+                }
+              }
+            }
+
+            // For each team, fetch members (using app token for org read)
+            const appOctokit = new github.constructor({
+              auth: process.env.APP_TOKEN,
+            });
+            const teamMembers = new Map();
+
+            for (const teamFqn of teamsNeeded) {
+              const [org, teamSlug] = teamFqn.split('/');
+              try {
+                let members = [];
+                let pg = 1;
+                while (true) {
+                  const { data: batch } = await appOctokit.rest.teams.listMembersInOrg({
+                    org,
+                    team_slug: teamSlug,
+                    per_page: 100,
+                    page: pg,
+                  });
+                  members.push(...batch.map(m => m.login.toLowerCase()));
+                  if (batch.length < 100) break;
+                  pg++;
+                }
+                teamMembers.set(teamFqn, members);
+                core.info(`Team ${teamFqn}: ${members.length} member(s)`);
+              } catch (err) {
+                core.warning(`Could not fetch team ${teamFqn}: ${err.message}`);
+                teamMembers.set(teamFqn, []);
+              }
+            }
+
+            // ── 7. Check coverage ───────────────────────────────────────
+            const missing = [];
+
+            for (const file of prodFiles) {
+              const owners = fileOwnerMap.get(file);
+              if (owners.length === 0) {
+                // No valid codeowner — GitHub ignores invalid owners, so we do too
+                core.info(`  ${file}: no valid codeowner — auto-passing`);
+                continue;
+              }
+
+              // Check if any approver is a member of any owner team (or is an individual owner)
+              let covered = false;
+              for (const owner of owners) {
+                if (owner.includes('/')) {
+                  const members = teamMembers.get(owner) || [];
+                  if (approvers.some(a => members.includes(a))) {
+                    covered = true;
+                    break;
+                  }
+                } else {
+                  // Individual user owner
+                  if (approvers.includes(owner)) {
+                    covered = true;
+                    break;
+                  }
+                }
+              }
+
+              if (!covered) {
+                missing.push({ file, owners });
+              }
+            }
+
+            // ── 8. Report ──────────────────────────────────────────────
+            if (missing.length === 0) {
+              core.info('All prod/sensitive files have codeowner approval.');
+              await github.rest.repos.createCommitStatus({
+                owner: context.repo.owner, repo: context.repo.repo,
+                sha: context.payload.pull_request.head.sha,
+                state: 'success',
+                description: 'All prod/sensitive files have codeowner approval',
+                context: 'codeowner-approval',
+              });
+              return;
+            }
+
+            // Build summary
+            const lines = ['## Codeowner approval required\n'];
+            lines.push('The following prod/sensitive files need approval from a codeowner:\n');
+            lines.push('| File | Required teams |');
+            lines.push('|------|---------------|');
+            for (const { file, owners } of missing) {
+              lines.push(`| \`${file}\` | ${owners.map(o => '`' + o + '`').join(', ')} |`);
+            }
+            lines.push('');
+            lines.push('Please request a review from the appropriate codeowner team.');
+
+            const summary = lines.join('\n');
+            core.summary.addRaw(summary);
+            await core.summary.write();
+
+            await github.rest.repos.createCommitStatus({
+              owner: context.repo.owner, repo: context.repo.repo,
+              sha: context.payload.pull_request.head.sha,
+              state: 'failure',
+              description: `${missing.length} file(s) lack codeowner approval`,
+              context: 'codeowner-approval',
+            });

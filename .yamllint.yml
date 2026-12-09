@@ -1,0 +1,35 @@
+extends: relaxed
+
+ignore:
+  # Those are templates, so the syntax will not be valid
+  - admin/rbac-definitions/templates/rbac-definitions.yaml
+  - admin/rbac-definitions-prod/templates/rbac-definitions.yaml
+
+rules:
+  # temporary ignore errors below this until we can fix all the files
+  # trailing-spaces, empty-lines, document-start, comments-indentation
+  comments:
+    level: warning
+  comments-indentation:
+    level: warning
+  document-end: disable
+  document-start: disable
+  empty-lines: disable
+  indentation:
+    spaces: 2
+    indent-sequences: whatever
+    level: warning
+  key-ordering: disable
+  line-length:
+    max: 120
+    level: warning
+  new-line-at-end-of-file:
+    level: warning
+  new-lines: disable
+  octal-values: disable
+  quoted-strings: disable
+  trailing-spaces:
+    level: warning
+  truthy:
+    level: warning
+    check-keys: false

@@ -1,0 +1,59 @@
+name: YAML Lint
+
+on:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  pre-commit:
+    name: Pre-commit checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run pre-commit
+        uses: pre-commit/action@v3.0.1
+
+  lint:
+    name: Lint YAML files
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install yamllint and yq
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y yamllint
+          sudo wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
+
+      - name: Find and lint YAML files
+        run: |
+          # Run yamllint and save output to file
+          lint_output="yamllint_output.txt"
+          find . -type f \( -name "*.yaml" -o -name "*.yml" \) \
+               -not -path "./.git/*" \
+               -exec yamllint \
+               -f parsable {} + > "$lint_output" 2>&1 || true
+
+          # Check if there are any errors in the output
+          if grep -q "error:" "$lint_output"; then
+            echo "YAML Errors found:"
+            echo "----------------"
+            grep "error:" "$lint_output"
+            exit 1
+          else
+            echo "No YAML errors found."
+          fi
+
+      - name: Check for duplicate ApplicationSet name patterns
+        run: |
+          bash ./scripts/check-appset-name-duplicates.sh

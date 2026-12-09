@@ -1,0 +1,9 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: reports-server
+spec:
+  name: reports-server
+  owner: reports-server
+  cluster:
+    name: kyverno-postgresql

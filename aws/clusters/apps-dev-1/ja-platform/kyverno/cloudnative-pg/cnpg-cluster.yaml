@@ -1,0 +1,40 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: kyverno-postgresql
+spec:
+  instances: 2
+
+  storage:
+    size: 4Gi
+    storageClass: gp3
+
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.1
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 320Mi
+
+  managed:
+    roles:
+      - name: reports-server
+        ensure: present
+        inherit: true
+        createdb: false
+        login: true
+        superuser: false
+        connectionLimit: -1
+        passwordSecret:
+          name: reports-server-db
+      - name: policy-reporter
+        ensure: present
+        inherit: true
+        createdb: false
+        login: true
+        superuser: false
+        connectionLimit: -1
+        passwordSecret:
+          name: policy-reporter-db

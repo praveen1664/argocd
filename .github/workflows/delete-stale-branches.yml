@@ -1,0 +1,56 @@
+name: Delete Stale Branches
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 6 * * 1'
+
+jobs:
+  delete-stale-branches:
+    name: Delete stale branches
+    runs-on: ubuntu-slim
+    permissions:
+      actions: write
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Delete inactive branches with no open PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        # language="shell script"
+        run: |
+          set -euo pipefail
+
+          cutoffDate=$(date -d '2 months ago' --utc +%Y-%m-%dT%H:%M:%SZ)
+          echo "Cutoff date: $cutoffDate"
+
+          gh api --paginate "repos/${REPO}/branches" --jq '.[].name' | while read -r branch; do
+            if [[ "$branch" == "main" || "$branch" == "master" ]]; then
+              continue
+            fi
+
+            encodedBranch=$(python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1], safe=''))" "$branch")
+            lastCommitDate=$(gh api "repos/${REPO}/commits?sha=${encodedBranch}&per_page=1" --jq '.[0].commit.committer.date')
+
+            if [[ "$lastCommitDate" < "$cutoffDate" ]]; then
+              openPrs=$(gh api "repos/${REPO}/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${encodedBranch}" --jq 'length')
+
+              if [[ "$openPrs" -eq 0 ]]; then
+                echo "Deleting branch: $branch (last commit: $lastCommitDate)"
+                gh api --method DELETE "repos/${REPO}/git/refs/heads/${branch}"
+              else
+                echo "Skipping branch with open PR: $branch (last commit: $lastCommitDate)"
+              fi
+            fi
+          done
+
+      - uses: actions/stale@b5d41d4e1d5dceea10e7104786b73624c18a190f # v10.2.0
+        with:
+          stale-pr-message: 'This pull request is stale because it has been open for too long with no activity. Remove stale label or comment or this will be closed in 7 days.'
+          days-before-stale: 28
+          days-before-close: 7
+          exempt-pr-labels: not-stale
+          delete-branch: true
+          operations-per-run: 50

@@ -1,0 +1,33 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+helmCharts:
+  - name: kyverno
+    repo: https://kyverno.github.io/kyverno/
+    version: 3.7.2
+    valuesFile: values.kyverno.yaml
+    releaseName: kyverno
+    namespace: kyverno
+  - name: policy-reporter
+    repo: https://kyverno.github.io/policy-reporter
+    version: 3.7.3
+    valuesFile: values.policy-reporter.yaml
+    releaseName: policy-reporter
+    namespace: kyverno
+resources:
+  - cloudnative-pg/
+  - artifactory-secret.yaml
+  - infisical-secret.yaml
+  - reports-server-apiservice.yaml  # Temporary workaround for https://github.com/kyverno/reports-server/issues/343
+
+# Temporary workaround for https://github.com/kyverno/reports-server/issues/343
+patches:
+  - target:
+      kind: Deployment
+      name: kyverno-reports-server
+    patch: |-
+      - op: replace
+        path: /spec/strategy/rollingUpdate/maxSurge
+        value: 0%
+      - op: replace
+        path: /spec/strategy/rollingUpdate/maxUnavailable
+        value: 1

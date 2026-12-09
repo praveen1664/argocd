@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cert-manager
+  labels:
+    ProjectCode: JAT-DVO-01
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false

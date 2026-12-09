@@ -1,0 +1,275 @@
+validatingPolicies:
+  require-resources:
+    title: Require Requests and Limits
+    description:  >-
+      All containers must have requests with CPU and memory, and limits with at least memory configured. Properly sizing
+      containers ensures better application stability, cluster stability and reduced costs. Pod-level resources are
+      preferred, if available. CPU limits are not required, as merely imposing a limit introduces a performance penalty.
+    severity: medium
+    category: Best Practices
+    spec:
+      validationActions:
+        - Audit
+      evaluation:
+        background:
+          enabled: true
+      matchConstraints:
+        resourceRules:
+          - apiGroups: [""]
+            apiVersions: [v1]
+            operations: [CREATE, UPDATE]
+            resources: [pods]
+      variables:
+        - name: allContainers
+          expression: |
+            object.spec.containers +
+            object.spec.?initContainers.orValue([]) +
+            object.spec.?ephemeralContainers.orValue([])
+      validations:
+        - message: CPU and memory resource requests and memory limits are required for the pod or all containers.
+          expression: |
+            (
+              has(object.spec.resources) &&
+              has(object.spec.resources.requests) &&
+                has(object.spec.resources.requests.memory) && object.spec.resources.requests.memory != '' &&
+                has(object.spec.resources.requests.cpu) && object.spec.resources.requests.cpu != '' &&
+              has(object.spec.resources.limits) &&
+                has(object.spec.resources.limits.memory) && object.spec.resources.limits.memory != ''
+            ) ||
+            (
+              variables.allContainers.all(c,
+                has(c.resources) &&
+                has(c.resources.requests) &&
+                  has(c.resources.requests.memory) && c.resources.requests.memory != '' &&
+                  has(c.resources.requests.cpu) && c.resources.requests.cpu != '' &&
+                has(c.resources.limits) &&
+                  has(c.resources.limits.memory) && c.resources.limits.memory != ''
+              )
+            )
+
+  require-readiness-probe:
+    title: Require Readiness Probes
+    description: >-
+      All containers must have a readinessProbe configured. Without it, pods may receive
+      traffic before they're ready, rollouts happen without proper tracking, and troubleshooting becomes harder.
+    severity: medium
+    category: Best Practices
+    spec:
+      validationActions:
+        - Audit
+      evaluation:
+        background:
+          enabled: true
+      matchConstraints:
+        resourceRules:
+          - apiGroups: [""]
+            apiVersions: [v1]
+            operations: [CREATE, UPDATE]
+            resources: [pods]
+      validations:
+        - message: A readinessProbe is required for all containers.
+          expression: |
+            object.spec.containers.all(c, has(c.readinessProbe))
+
+  require-namespace-project-code:
+    title: Require ProjectCode Label on Namespaces
+    description: >-
+      All namespaces must have a ProjectCode label for cost attribution and ownership tracking.
+    severity: medium
+    category: Governance
+    spec:
+      validationActions:
+        - Audit
+      evaluation:
+        background:
+          enabled: true
+      matchConstraints:
+        resourceRules:
+          - apiGroups: [""]
+            apiVersions: [v1]
+            operations: [CREATE, UPDATE]
+            resources: [namespaces]
+      validations:
+        - message: Namespaces must have a ProjectCode label.
+          expression: |
+            has(object.metadata.labels.ProjectCode) && object.metadata.labels.ProjectCode != ''
+
+  require-artifactory-images:
+    title: Require images to be from our JFrog Artifactory
+    description: >-
+      All images on the cluster must come from our JFrog Artifactory instance. This protects us from downtime in
+      external registries and supply chain attacks where images we are running are replaced by malicious versions.
+      For external images, proxy registries are available.
+    severity: medium
+    category: Reliability
+    spec:
+      autogen:
+        podControllers:
+          controllers: []
+      validationActions:
+        - Audit
+      evaluation:
+        background:
+          enabled: true
+      matchConstraints:
+        resourceRules:
+          - apiGroups: [""]
+            apiVersions: [v1]
+            operations: [CREATE, UPDATE]
+            resources: [pods]
+      variables:
+        - name: allContainers
+          expression: |
+            object.spec.containers +
+            object.spec.?initContainers.orValue([]) +
+            object.spec.?ephemeralContainers.orValue([])
+      validations:
+        - message: Images must come from our JFrog Artifactory instance, either pushed directly or proxied.
+          expression: |
+            variables.allContainers.all(c, c.image.startsWith('justadvancetechnology.jfrog.io/'))
+
+mutatingPolicies:
+  proxy-registry:
+    title: Proxy All Images Through JFrog Artifactory
+    description: >-
+      Replaces the image registry in all images with our own JFrog proxies. The original images are injected as the
+      justadvancetechnology.io/original-images annotation for reference.
+    severity: medium
+    category: Governance
+    spec:
+      autogen:
+        podControllers:
+          controllers: []
+      # Workaround for https://github.com/kyverno/kyverno/issues/16141
+      matchConditions:
+        - name: always-true
+          expression: "true"
+      matchConstraints:
+        objectSelector:
+          matchExpressions:
+            - key: cnpg.io/cluster
+              operator: DoesNotExist
+        resourceRules:
+          - apiGroups: [""]
+            apiVersions: ["v1"]
+            resources: ["pods"]
+            operations: ["CREATE"]
+      mutations:
+        - patchType: ApplyConfiguration
+          applyConfiguration:
+            expression: |
+              Object{
+                metadata: Object.metadata{
+                  annotations: {
+                    "justadvancetechnology.io/original-images": (
+                      object.spec.containers.map(c, c.name + "=" + c.image) +
+                      (has(object.spec.initContainers) ? object.spec.initContainers.map(c, c.name + "=" + c.image) : [])
+                    ).join(",")
+                  }
+                }
+              }
+        - patchType: ApplyConfiguration
+          applyConfiguration:
+            # If you edit this expression, make sure to edit the initContainers and the CNPG proxy bellow too
+            expression: |
+              Object{
+                spec: Object.spec{
+                  containers: object.spec.containers.map(c,
+                    Object.spec.containers{
+                      name: c.name,
+                      image: (
+                        // DockerHub explicit prefixes
+                        c.image.startsWith('docker.io/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-dockerhub/' + c.image.substring('docker.io/'.size()) :
+                        c.image.startsWith('index.docker.io/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-dockerhub/' + c.image.substring('index.docker.io/'.size()) :
+                        c.image.startsWith('registry-1.docker.io/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-dockerhub/' + c.image.substring('registry-1.docker.io/'.size()) :
+                        // DockerHub bare or short images (no hostname)
+                        (!c.image.contains('/') || !c.image.split('/')[0].contains('.')) ? 'justadvancetechnology.jfrog.io/ja-oci-remote-dockerhub/' + c.image :
+                        // GitHub Container Registry
+                        c.image.startsWith('ghcr.io/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-ghcr/' + c.image.substring('ghcr.io/'.size()) :
+                        // Quay
+                        c.image.startsWith('quay.io/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-quay/' + c.image.substring('quay.io/'.size()) :
+                        // Google Container Registry
+                        c.image.startsWith('gcr.io/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-gcr/' + c.image.substring('gcr.io/'.size()) :
+                        // Google Artifact Registry
+                        c.image.startsWith('us-docker.pkg.dev/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-us-pkgdev/' + c.image.substring('us-docker.pkg.dev/'.size()) :
+                        c.image.startsWith('europe-docker.pkg.dev/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-eu-pkgdev/' + c.image.substring('europe-docker.pkg.dev/'.size()) :
+                        c.image.startsWith('us-east1-docker.pkg.dev/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-us-east1-pkgdev/' + c.image.substring('us-east1-docker.pkg.dev/'.size()) :
+                        // k8s
+                        c.image.startsWith('registry.k8s.io/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-k8s/' + c.image.substring('registry.k8s.io/'.size()) :
+                        // AWS ECR public
+                        c.image.startsWith('public.ecr.aws/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-ecr-public/' + c.image.substring('public.ecr.aws/'.size()) :
+                        // Nvidia NGC Container Registry
+                        c.image.startsWith('nvcr.io/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-nvcr/' + c.image.substring('nvcr.io/'.size()) :
+                        // Suse Registry
+                        c.image.startsWith('registry.suse.com/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-suse/' + c.image.substring('registry.suse.com/'.size()) :
+                        // Everything else: leave as-is
+                        c.image
+                      )
+                    }
+                  ),
+                  initContainers: has(object.spec.initContainers) ?
+                    object.spec.initContainers.map(c,
+                      Object.spec.initContainers{
+                        name: c.name,
+                        image: (
+                          c.image.startsWith('docker.io/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-dockerhub/' + c.image.substring('docker.io/'.size()) :
+                          c.image.startsWith('index.docker.io/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-dockerhub/' + c.image.substring('index.docker.io/'.size()) :
+                          c.image.startsWith('registry-1.docker.io/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-dockerhub/' + c.image.substring('registry-1.docker.io/'.size()) :
+                          (!c.image.contains('/') || !c.image.split('/')[0].contains('.')) ? 'justadvancetechnology.jfrog.io/ja-oci-remote-dockerhub/' + c.image :
+                          c.image.startsWith('ghcr.io/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-ghcr/' + c.image.substring('ghcr.io/'.size()) :
+                          c.image.startsWith('quay.io/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-quay/' + c.image.substring('quay.io/'.size()) :
+                          c.image.startsWith('gcr.io/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-gcr/' + c.image.substring('gcr.io/'.size()) :
+                          c.image.startsWith('us-docker.pkg.dev/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-us-pkgdev/' + c.image.substring('us-docker.pkg.dev/'.size()) :
+                          c.image.startsWith('europe-docker.pkg.dev/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-eu-pkgdev/' + c.image.substring('europe-docker.pkg.dev/'.size()) :
+                          c.image.startsWith('us-east1-docker.pkg.dev/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-us-east1-pkgdev/' + c.image.substring('us-east1-docker.pkg.dev/'.size()) :
+                          c.image.startsWith('registry.k8s.io/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-k8s/' + c.image.substring('registry.k8s.io/'.size()) :
+                          c.image.startsWith('public.ecr.aws/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-ecr-public/' + c.image.substring('public.ecr.aws/'.size()) :
+                          c.image.startsWith('nvcr.io/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-nvcr/' + c.image.substring('nvcr.io/'.size()) :
+                          c.image.startsWith('registry.suse.com/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-suse/' + c.image.substring('registry.suse.com/'.size()) :
+                          c.image
+                        )
+                      }
+                    ) : []
+                }
+              }
+
+  proxy-registry-cnpg:
+    title: Proxy CNPG Cluster Images Through JFrog Artifactory
+    description: >-
+      Replaces the imageName registry in CNPG Cluster resources with our own JFrog proxies. CNPG manages
+      its own pod lifecycle using the Cluster spec's imageName field, so this policy targets the Cluster
+      resource directly rather than the pods it creates.
+    severity: medium
+    category: Governance
+    spec:
+      matchConditions:
+        - name: has-image-name
+          expression: "has(object.spec.imageName)"
+      matchConstraints:
+        resourceRules:
+          - apiGroups: ["postgresql.cnpg.io"]
+            apiVersions: ["v1"]
+            resources: ["clusters"]
+            operations: ["CREATE", "UPDATE"]
+      mutations:
+        - patchType: ApplyConfiguration
+          applyConfiguration:
+            expression: |
+              Object{
+                metadata: Object.metadata{
+                  annotations: {
+                    "justadvancetechnology.io/original-images": "imageName=" + object.spec.imageName
+                  }
+                }
+              }
+        - patchType: ApplyConfiguration
+          applyConfiguration:
+            expression: |
+              Object{
+                spec: Object.spec{
+                  imageName: (
+                    object.spec.imageName.startsWith('ghcr.io/') ? 'justadvancetechnology.jfrog.io/ja-oci-remote-ghcr/' + object.spec.imageName.substring('ghcr.io/'.size()) :
+                    object.spec.imageName
+                  )
+                }
+              }

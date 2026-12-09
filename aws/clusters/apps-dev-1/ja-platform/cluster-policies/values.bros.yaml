@@ -1,0 +1,48 @@
+validatingPolicies:
+  bros-alerts-must-have-runbooks:
+    title: BROs PrometheusRules Critical Alerts must have runbooks
+    description: >-
+      Runbooks are critical for proper oncall responses to any project. Without then, the oncall responder is left
+      guessing, and may either have to resort to "giving up" the alert, or paging the project lead outside of their
+      oncall hours. All BROs critical alerts must have a runbook URL attached
+    severity: medium
+    category: Best Practices
+    spec:
+      validationActions:
+        - Audit
+        - Deny
+      evaluation:
+        background:
+          enabled: true
+      matchConstraints:
+        namespaceSelector:
+          matchExpressions:
+            - key: "justadvancetechnology.io/team"
+              operator: In
+              values: [ja-bros]
+        resourceRules:
+          - apiGroups: ["monitoring.coreos.com"]
+            apiVersions: [v1]
+            operations: [CREATE, UPDATE]
+            resources: [prometheusrules]
+      validations:
+        - message: All alert rules must have the runbook_url annotation set to a runbook in Notion
+          expression: |
+            object.spec.groups.all(g,
+              g.rules.filter(r,
+                has(r.alert) &&
+                r.alert != '' &&
+                r.labels.severity.orValue('') == 'critical'
+              ).all(r,
+                (
+                  has(r.annotations) &&
+                  has(r.annotations.runbook_url) &&
+                  r.annotations.runbook_url.contains('notion')
+                ) ||
+                (
+                  has(r.annotations) &&
+                  has(r.annotations.runbook_url_internal) &&
+                  r.annotations.runbook_url_internal.contains('notion')
+                )
+              )
+            )

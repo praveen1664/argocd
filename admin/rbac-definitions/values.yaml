@@ -1,0 +1,46 @@
+# =============================================================================
+# RBAC Definitions Configuration
+# =============================================================================
+# This file defines which OIDC groups get access to which namespaces.
+#
+# How it works:
+# 1. Each group listed below maps to OIDC groups: role_{group}_devops, role_{group}_developer, role_{group}_intern
+# 2. Namespaces with label "group: {group}" will automatically get RoleBindings
+# 3. RBAC Manager watches for namespace changes and creates/updates RoleBindings
+#
+# To add a new group:
+# 1. Add the group name to the list below
+# 2. Ensure the OIDC groups exist (role_{group}_devops, role_{group}_developer, role_{group}_intern)
+# 3. Label namespaces with "group: {group}"
+# =============================================================================
+
+# Default roles applied to all groups
+# These map OIDC group suffixes to Kubernetes ClusterRoles
+defaultRoles:
+  - oidcSuffix: devops
+    clusterRole: pinniped-namespace-admin
+    description: Full admin access within the namespace
+  - oidcSuffix: developer
+    clusterRole: pinniped-developer
+    description: Developer access
+  - oidcSuffix: intern
+    clusterRole: view
+    description: Read-only access
+
+# List of groups
+# Each group will get RBACDefinitions for all defaultRoles above
+groups:
+  - advancetechie3
+  - advancetechie2
+  - bravo
+  - alpha
+  - alpha-lima
+  - alpha-mike
+  - advancetechie1
+  - echo
+  - tfh
+  - advancetechie4
+  - ja
+  - ja-ai-platform
+  - advancetechie5
+  - advancetechie7

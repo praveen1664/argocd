@@ -1,0 +1,57 @@
+---
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: default-private
+spec:
+  amiFamily: AL2023
+  role: "karpenter-node"
+  amiSelectorTerms:
+    - alias: al2023@v20260318
+  subnetSelectorTerms:
+    - tags:
+        Name: "vpc-jatproj81-apps-dev-euwe1-1-private-eu-west-1*"
+  securityGroupSelectorTerms:
+    - tags:
+        Name: "eks-jatproj81-apps-dev-euwe1-1-node*"
+
+  metadataOptions:
+    httpEndpoint: enabled
+    httpProtocolIPv6: disabled
+    httpPutResponseHopLimit: 2 # This is changed to disable IMDS access from containers not on the host network
+    httpTokens: required
+
+  blockDeviceMappings:
+    - deviceName: /dev/xvda
+      ebs:
+        volumeSize: 50Gi
+        volumeType: gp3
+        encrypted: true
+        deleteOnTermination: true
+        throughput: 150
+        iops: 3000
+
+  userData: |
+    MIME-Version: 1.0
+    Content-Type: multipart/mixed; boundary="//"
+
+    --//
+    Content-Type: text/x-shellscript; charset="us-ascii"
+
+    #!/bin/bash
+    set -euo pipefail
+    if ! grep -qw "initcall_blacklist=algif_aead_init" /proc/cmdline; then
+      grubby --update-kernel=ALL --args="initcall_blacklist=algif_aead_init"
+      reboot
+    fi
+    --//--
+
+  tags:
+    Name: "default-private"
+    Group: Ja
+    Project: Multi-cloud platform
+    Terraform: "false"
+    WorkloadName: dev
+    Environment: dev
+    Region: eu-west-1
+    ProjectCode: JAT-PROJ-81

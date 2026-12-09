@@ -1,0 +1,40 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: apps-dev-1-jatproj81-karpenter
+  namespace: argocd
+spec:
+  project: ja-platform
+  sources:
+    - chart: karpenter
+      repoURL: public.ecr.aws/karpenter
+      targetRevision: 1.10.0
+      helm:
+        releaseName: karpenter
+        valueFiles:
+          - $values/aws/clusters/apps-dev-1/ja-platform/karpenter/values.yaml
+    - repoURL: https://github.com/justadvancetechnology/argocd.git
+      path: aws/clusters/apps-dev-1/ja-platform/karpenter
+      targetRevision: main
+      ref: values
+  destination:
+    name: eks-jatproj81-apps-dev-euwe1-1
+    namespace: karpenter
+  syncPolicy:
+    automated:
+      allowEmpty: false
+      selfHeal: true
+      prune: true
+    syncOptions:
+      - CreateNamespace=true
+      - ApplyOutOfSyncOnly=true
+      - PruneLast=true
+      - ServerSideApply=true
+      - FailOnSharedResource=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

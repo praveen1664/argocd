@@ -1,0 +1,12 @@
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    ProjectCode: JAT-DVO-01
+    istio.io/dataplane-mode: ambient
+    istio.io/use-waypoint: waypoint-gateway
+    istio.io/use-waypoint-namespace: istio-ingress
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false

@@ -1,0 +1,149 @@
+global:
+  crdWatcher: true
+
+crds:
+  reportsServer:
+    enabled: &reportServerEnabled true
+
+x-commonConfigs: &commonConfigs
+  replicas: 2
+
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+
+  priorityClassName: system-cluster-critical
+
+  serviceMonitor:
+    enabled: true
+    interval: 60s
+
+  rbac:
+    clusterRole:
+      extraResources:
+        - apiGroups: [ "*" ]
+          resources: [ "*" ]
+          verbs:
+            - get
+            - list
+            - watch
+
+existingImagePullSecrets:
+  - artifactory-secret
+
+admissionController:
+  <<: *commonConfigs
+
+  certManager:
+    enabled: true
+
+  initContainer:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 48Mi
+      limits:
+        cpu: 2
+        memory: 72Mi
+
+  container:
+    resources:
+      requests:
+        cpu: 25m
+        memory: 96Mi
+      limits:
+        cpu: 2
+        memory: 144Mi
+
+backgroundController:
+  <<: *commonConfigs
+
+  resources:
+    requests:
+      cpu: 10m
+      memory: 96Mi
+    limits:
+      cpu: 2
+      memory: 144Mi
+
+cleanupController:
+  <<: *commonConfigs
+
+  certManager:
+    enabled: true
+
+  resources:
+    requests:
+      cpu: 10m
+      memory: 48Mi
+    limits:
+      cpu: 2
+      memory: 72Mi
+
+reportsController:
+  <<: *commonConfigs
+
+  resources:
+    requests:
+      cpu: 10m
+      memory: 96Mi
+    limits:
+      cpu: 2
+      memory: 144Mi
+
+reportsServer:
+  enabled: *reportServerEnabled
+reports-server:
+  replicaCount: 2
+
+  clusterName: "aws-apps-dev"
+
+  pdb:
+    enabled: true
+    minAvailable: 1
+    maxUnavailable: ~
+
+  apiServicesManagement:
+    image:
+      registry: justadvancetechnology.jfrog.io/ja-oci-remote-dockerhub
+
+  metrics:
+    enabled: true
+
+    serviceMonitor:
+      enabled: true
+
+  resources:
+    requests:
+      cpu: 10m
+      memory: 80Mi
+    limits:
+      cpu: 2
+      memory: 108Mi
+
+  # Deployed with CNPG
+  postgresql:
+    enabled: false
+
+  config:
+    db:
+      secretName: reports-server-db
+      hostSecretKeyName: "host"
+      portSecretKeyName: "port"
+      dbNameSecretKeyName: "dbname"
+      userSecretKeyName: "username"
+      passwordSecretKeyName: "password"
+
+      sslmode: disable
+
+features:
+  policyExceptions:
+    enabled: true
+    namespace: '*'
+
+config:
+  preserve: false  # https://kyverno.io/docs/installation/platform-notes/#configuration-best-practices
+
+test:
+  image:
+    tag: v1.17.2  # Default tag is v0.1.0, meaning not updated. Updated version has ARM support

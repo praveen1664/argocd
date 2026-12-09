@@ -1,0 +1,25 @@
+clusterName: eks-jatproj81-apps-dev-euwe1-1
+region: eu-west-1
+
+serviceAccount:
+  create: true
+  name: aws-load-balancer-controller
+
+tolerations:
+  - key: "node-restriction.kubernetes.io/management"
+    operator: "Exists"
+    effect: "NoSchedule"
+
+nodeSelector:
+  dedicated: management
+
+webhookBindPort: 9443
+
+serviceMonitor:
+  enabled: true
+
+enableCertManager: true
+
+serviceMutatorWebhookConfig:
+  # whether or not to fail the service creation if the webhook fails
+  failurePolicy: Fail # Ignore

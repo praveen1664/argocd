@@ -1,0 +1,45 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-options: PruneLast=true
+    argocd.argoproj.io/sync-wave: "-2"
+  name: ja-testing
+  namespace: argocd
+spec:
+  clusterResourceWhitelist:
+  - group: '*'
+    kind: '*'
+  description: ja-testing project
+  destinations:
+  - namespace: 'ja-testing'
+    server: '*'
+  namespaceResourceWhitelist:
+  - group: '*'
+    kind: '*'
+  sourceRepos:
+  - '*'
+  roles:
+    - name: bros
+      description: bros privileges to manage applications
+      policies:
+        - p, proj:ja-testing:bros, applications, actions/apps/Deployment/restart, ja-testing/apps-dev-1-jatproj81-echo, allow
+      groups:
+        - role_ja_bros
+    - name: admin
+      description: Admin privileges to manage applications
+      policies:
+        - p, proj:ja-testing:admin, applications, *, ja-testing/*, allow
+        - p, proj:ja-testing:admin, logs, get, ja-testing/*, allow
+        - p, proj:ja-testing:admin, exec, create, ja-testing/*, allow
+      groups:
+        - role_ja_devops
+  #   - name: developer
+  #     description: Developer privileges to manage dev applications
+  #     policies:
+  #       - p, proj:ja-testing:developer, applications, get, ja-testing/apps-dev-*, allow
+  #       - p, proj:ja-testing:developer, logs, get, ja-testing/apps-dev-*/*, allow
+  #       - p, proj:ja-testing:developer, exec, create, ja-testing/apps-dev-*/*, allow
+  #     groups:
+  #       - role_ja_developer

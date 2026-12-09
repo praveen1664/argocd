@@ -1,0 +1,166 @@
+prometheusOperator:
+  admissionWebhooks:
+    enabled: true
+  tls:
+    enabled: false
+  tolerations:
+    - key: "node-restriction.kubernetes.io/management"
+      operator: "Exists"
+      effect: "NoSchedule"
+  nodeSelector:
+    dedicated: "management"
+
+defaultRules:
+  additionalRuleGroupAnnotations:
+    kubernetesStorage:
+      runbook_url_internal: https://app.notion.com/p/justadvancetechnology/KubePersistentVolumeFillingUp-209360fc38d080328ea0e221b0c55ad1
+      dashboard_url: https://justadvancetechnology.grafana.net/d/peR80gTGk/kubernetes-persistent-volumes-pvc-all?var-datasource=af64tcapxq800c&var-k8s_namespace={{ $labels.namespace }}&var-k8s_pvc={{ $labels.persistentvolumeclaim }}
+
+prometheus:
+  ingress:
+    enabled: false
+  prometheusSpec:
+    retention: 30d
+    retentionSize: "200GiB"
+    externalUrl: https://prometheus.aws.dev-justadvancetechnology.xyz
+    tsdb:
+      outOfOrderTimeWindow: 30m
+    scrapeInterval: "30s"
+    # CRD Selectors
+    ruleSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    # Remote write API
+    enableRemoteWriteReceiver: true
+    # External labels
+    externalLabels:
+      origin_prometheus: eks-jatproj81-apps-dev-euwe1-1
+    prometheusExternalLabelName: "origin_prometheus"
+    prometheusExternalLabelNameClear: true
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 200Gi
+    resources:
+      requests:
+        cpu: 500m
+        memory: 4Gi
+    tolerations:
+      - key: "node-restriction.kubernetes.io/management"
+        operator: "Exists"
+        effect: "NoSchedule"
+    nodeSelector:
+      dedicated: "management"
+
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeStateMetrics:
+  enabled: true
+kubeProxy:
+  enabled: false
+
+grafana:
+  enabled: false
+
+alertmanager:
+  enabled: true
+  ingress:
+    enabled: false
+  alertmanagerSpec:
+    externalUrl: https://alertmanager.aws.dev-justadvancetechnology.xyz
+    tolerations:
+      - key: "node-restriction.kubernetes.io/management"
+        operator: "Exists"
+        effect: "NoSchedule"
+    nodeSelector:
+      dedicated: "management"
+  config:
+    route:
+      group_by: ["namespace", "severity"]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 12h
+      receiver: grafana_oncall
+      routes:
+        - receiver: "null"
+          matchers:
+            - alertname =~ "InfoInhibitor|Watchdog"
+        - receiver: grafana_oncall
+          matchers:
+            - alertname != "InfoInhibitor|Watchdog"
+    receivers:
+      - name: "null"
+      - name: "grafana_oncall"
+        webhook_configs:
+          - url: https://oncall-prod-us-central-0.grafana.net/oncall/integrations/v1/grafana_alerting/OarSVKOLYd6GmRfcfV91Uexj7/
+            send_resolved: true
+
+crds:
+  enabled: false
+
+additionalPrometheusRulesMap:
+  loki-ring-alerts:
+    groups:
+      - name: loki.ring
+        rules:
+          - alert: LokiRingUnhealthyMembers
+            expr: cortex_ring_members{name="ingester", state="Unhealthy"} > 0
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Loki ring has unhealthy members"
+              description: |
+                {{ $value }} unhealthy ingester(s) in the Loki ring on {{ $labels.instance }}.
+                Unhealthy ring members cause log ingestion failures (HTTP 500).
+                The liveness probe should auto-restart affected pods within 10 minutes.
+                If not resolved, manually delete the unhealthy write pod(s):
+                `kubectl delete pod <pod-name> -n monitoring`
+  coredns-alerts:
+    groups:
+      - name: coredns.alerts
+        rules:
+          - alert: CoreDNSForwardingErrors
+            expr: avg_over_time(loki_coredns_dns_timeout_errors_1m[5m]) > 5
+            for: 2m
+            labels:
+              severity: warning
+              namespace: kube-system
+            annotations:
+              summary: CoreDNS DNS forwarding errors detected
+              description: |
+                CoreDNS is experiencing DNS resolution timeouts ({{ $value | printf "%.1f" }} errors/min avg over 5 minutes).
+                This can cause DNS resolution failures for pods in the cluster.
+
+                **Remediation:**
+                1. Check CoreDNS logs: `kubectl logs -n kube-system -l k8s-app=kube-dns --tail=50`
+                2. If you see "i/o timeout" errors to external DNS, restart CoreDNS:
+                   `kubectl rollout restart deployment -n kube-system coredns-coredns`
+                3. If issue persists, check network connectivity from CoreDNS pods to external DNS servers
+                4. Verify no security groups are blocking UDP port 53 outbound
+
+          - alert: CoreDNSHighErrorRate
+            expr: avg_over_time(loki_coredns_plugin_errors_1m[5m]) > 10
+            for: 5m
+            labels:
+              severity: critical
+              namespace: kube-system
+            annotations:
+              summary: CoreDNS high error rate - cluster DNS may be impaired
+              description: |
+                CoreDNS is experiencing a high rate of errors ({{ $value | printf "%.1f" }} errors/min avg over 5 minutes).
+                This is causing DNS resolution failures across the cluster.
+
+                **Remediation:**
+                1. Immediately restart CoreDNS:
+                   `kubectl rollout restart deployment -n kube-system coredns-coredns`
+                2. Check CoreDNS logs: `kubectl logs -n kube-system -l k8s-app=kube-dns --tail=100`
+                3. Check CoreDNS pod status: `kubectl get pods -n kube-system -l k8s-app=kube-dns -o wide`
+                4. If pods are on a problematic node, consider cordoning the node
+                5. Check for upstream DNS connectivity issues

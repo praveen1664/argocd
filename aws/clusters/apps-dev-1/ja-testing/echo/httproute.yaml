@@ -1,0 +1,133 @@
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: echo-2
+  annotations:
+    external-dns.alpha.kubernetes.io/cloudflare-proxied: "true"
+    external-dns.alpha.kubernetes.io/ingress-hostname-source: annotation-only
+spec:
+  parentRefs:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    name: gateway
+    namespace: istio-ingress
+  hostnames:
+    - testing-echo.dev-justadvancetechnology.xyz
+  rules:
+  - matches:
+      - path:
+          type: Exact
+          value: /execution
+    filters:
+      - type: URLRewrite
+        urlRewrite:
+          path:
+            type: ReplaceFullPath
+            replaceFullPath: /
+    backendRefs:
+      - group: ''
+        kind: Service
+        name: echo
+        port: 8080
+        weight: 1
+  - matches:
+      - path:
+          type: PathPrefix
+          value: /execution/
+    filters:
+      - type: URLRewrite
+        urlRewrite:
+          path:
+            replacePrefixMatch: /
+            type: ReplacePrefixMatch
+    backendRefs:
+      - group: ''
+        kind: Service
+        name: echo
+        port: 8080
+        weight: 1
+
+  - matches:
+      - path:
+          type: Exact
+          value: /beacon
+    filters:
+      - type: URLRewrite
+        urlRewrite:
+          path:
+            type: ReplaceFullPath
+            replaceFullPath: /
+    backendRefs:
+      - group: ''
+        kind: Service
+        name: echo
+        port: 8080
+        weight: 1
+  - matches:
+      - path:
+          type: PathPrefix
+          value: /beacon/
+    filters:
+      - type: URLRewrite
+        urlRewrite:
+          path:
+            replacePrefixMatch: /
+            type: ReplacePrefixMatch
+    backendRefs:
+      - group: ''
+        kind: Service
+        name: echo
+        port: 8080
+        weight: 1
+
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /second
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          type: ReplacePrefixMatch
+          replacePrefixMatch: /
+    backendRefs:
+    - group: ''
+      kind: Service
+      name: echo
+      port: 8080
+      weight: 1
+
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /api
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          type: ReplacePrefixMatch
+          replacePrefixMatch: /
+    backendRefs:
+    - group: ''
+      kind: Service
+      name: echo
+      port: 8080
+      weight: 1
+
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          type: ReplacePrefixMatch
+          replacePrefixMatch: /
+    backendRefs:
+    - group: ''
+      kind: Service
+      name: echo
+      port: 8080
+      weight: 1

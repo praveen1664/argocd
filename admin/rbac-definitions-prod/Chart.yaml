@@ -1,0 +1,6 @@
+apiVersion: v2
+name: rbac-definitions-prod
+description: Generates RBACDefinitions for Pinniped group-based access control (Production - restricted workload creation)
+type: application
+version: 1.0.0
+appVersion: "1.0.0"

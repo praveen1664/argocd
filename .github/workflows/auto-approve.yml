@@ -1,0 +1,153 @@
+name: Auto Approve Specific Directories
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize # Triggers when new commits are pushed to the PR
+    branches:
+      - main # Specify your main branch if it's named differently
+
+# Permissions required for the workflow
+permissions:
+  # Needed to read repository content and PR information
+  contents: read
+  # Key permission: needed to add reviews (approve) to PRs
+  pull-requests: write
+
+jobs:
+  auto-approve:
+    runs-on: ubuntu-latest
+    # Environment variable to store allowed directories (comma-separated, trailing slash is important)
+    env:
+      # --- CONFIGURATION: Specify your allowed directories here ---
+      ALLOWED_DIRS: |
+        aws/clusters/apps-dev-1/
+        ovh/clusters/apps-dev-1/
+
+        aws/clusters/apps-staging-1/ja-foundation/
+        aws/clusters/apps-prod-1/tfh-backup/
+        aws/clusters/apps-prod-1/ja-delta/
+        aws/clusters/apps-prod-1/ja-restaking/
+        aws/clusters/apps-staging-1/advancetechie5-accelerated-hiring/
+        aws/clusters/apps-prod-1/advancetechie5-accelerated-hiring/fraud-bot/
+
+        ovh/projects/ja-foundation/
+        ovh/clusters/apps-staging-1/ja-bros/
+        ovh/clusters/apps-staging-1/ja-restaking/
+        ovh/clusters/apps-staging-1/ja-espresso/
+        ovh/clusters/apps-staging-1/ja-foundation/
+        ovh/clusters/apps-staging-1/ja-optimum/
+        ovh/clusters/apps-staging-1/ja-rpc-gateway/
+        ovh/clusters/apps-staging-1/ja-platform/cloudnative-pg/
+        ovh/clusters/apps-prod-1/ja-bros/
+        ovh/clusters/apps-prod-1/ja-espresso/
+        ovh/clusters/apps-prod-1/ja-restaking/
+        ovh/clusters/apps-prod-1/ja-delta/
+        ovh/clusters/apps-prod-1/ja-ika-network-mpc/
+      # Use the built-in GitHub token
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4 # Use an up-to-date version
+
+      - name: Check Changed Files and Paths
+        id: check_files # Give the step an ID to reference its output
+        uses: actions/github-script@v7 # Use an up-to-date version
+        with:
+          retries: 3
+          retry-exempt-status-codes: 400,401,403,404,422
+          script: |
+            const allowedDirs = process.env.ALLOWED_DIRS.split('\n') // Get the list of allowed directories from the environment variable
+                                     .map(d => d.trim()) // Trim whitespace
+                                     .filter(d => d); // Filter out empty strings if any
+
+            if (allowedDirs.length === 0) {
+              console.log("ALLOWED_DIRS variable is empty. Auto-approval is not possible.");
+              core.setOutput('should_approve', 'false');
+              return;
+            }
+
+            console.log(`Allowed directories for auto-approval: ${allowedDirs.join(', ')}`);
+            let allFilesAllowed = true; // Flag: assume all files are allowed until proven otherwise
+
+            // Get PR number from context
+            const prNumber = context.issue.number;
+
+            // Request the list of changed files in the PR via GitHub API
+            console.log(`Workspaceing file list for PR #${prNumber}...`);
+            let files;
+            try {
+              ({ data: files } = await github.rest.pulls.listFiles({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: prNumber,
+                per_page: 100 // Can be increased if PRs usually have many files
+              }));
+            } catch (error) {
+              console.error(`Could not fetch PR files: ${error.message}`);
+              core.warning('Skipping auto-approval due to a GitHub API error.');
+              core.setOutput('should_approve', 'false');
+              return;
+            }
+
+            if (files.length === 0) {
+              console.log('No changed files found in the PR.');
+              allFilesAllowed = false; // Don't approve empty PRs
+            } else {
+              console.log('Checking changed files:');
+              for (const file of files) {
+                const filename = file.filename;
+                console.log(` - File: ${filename} (Status: ${file.status})`);
+                // Check if the file path starts with one of the allowed directories
+                const isAllowed = allowedDirs.some(dir => filename.startsWith(dir));
+
+                if (!isAllowed) {
+                  console.log(`   -> File "${filename}" is outside allowed directories.`);
+                  allFilesAllowed = false; // Found a file outside the allowed directories
+                  break; // No need to check further
+                } else {
+                  console.log(`   -> File "${filename}" is within an allowed directory.`);
+                }
+              }
+            }
+
+            if (allFilesAllowed) {
+              console.log("All changed files are within allowed directories.");
+            } else {
+              console.log("Found files outside allowed directories or no files changed. Auto-approval will not be performed.");
+            }
+
+            // Set the 'should_approve' output for use in the next step
+            core.setOutput('should_approve', allFilesAllowed.toString());
+
+      - name: Approve Pull Request
+        # Run this step only if the 'should_approve' output from the 'check_files' step is 'true'
+        if: steps.check_files.outputs.should_approve == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNumber = context.issue.number;
+            console.log(`Automatically approving PR #${prNumber}...`);
+            try {
+              await github.rest.pulls.createReview({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: prNumber,
+                event: 'APPROVE', // Action - approve
+                body: 'Automatically approved: All changes are within allowed directories.' // Comment for the approval
+              });
+              console.log(`PR #${prNumber} approved successfully.`);
+            } catch (error) {
+              console.error(`Failed to approve PR #${prNumber}:`, error);
+              core.setFailed(`Error approving PR: ${error.message}`);
+            }
+        env:
+          # Ensure the token is available here too (though it's inherited)
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log Skipped Approval
+        # Run if approval was not performed
+        if: steps.check_files.outputs.should_approve == 'false'
+        run: echo "Auto-approval skipped because changes affected files outside allowed directories or there were no changes."

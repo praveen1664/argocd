@@ -1,0 +1,37 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: apps-dev-1-jatproj81-kyverno
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/compare-options: IncludeMutationWebhook=true
+spec:
+  project: ja-platform
+  sources:
+    - repoURL: https://github.com/justadvancetechnology/argocd.git
+      path: aws/clusters/apps-dev-1/ja-platform/kyverno
+      targetRevision: main
+  destination:
+    name: eks-jatproj81-apps-dev-euwe1-1
+    namespace: kyverno
+  syncPolicy:
+    automated:
+      allowEmpty: false
+      selfHeal: true
+      prune: true
+    syncOptions:
+      - CreateNamespace=true
+      - ApplyOutOfSyncOnly=true
+      - PruneLast=true
+      - ServerSideApply=true
+      - FailOnSharedResource=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+    managedNamespaceMetadata:
+      labels:
+        ProjectCode: JAT-DVO-01

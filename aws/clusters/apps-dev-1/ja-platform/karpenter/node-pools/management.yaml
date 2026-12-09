@@ -1,0 +1,51 @@
+---
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: management
+spec:
+  template:
+    metadata:
+      labels:
+        dedicated: management
+    spec:
+      requirements:
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["arm64"]
+        - key: kubernetes.io/os
+          operator: In
+          values: ["linux"]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["spot", "on-demand"]
+        - key: node.kubernetes.io/instance-type
+          operator: In
+          values:
+          - "t4g.medium"
+          - "m6g.large"
+          - "m6g.xlarge"
+          - "m7g.large"
+          - "m7g.xlarge"
+          - "r6g.large"
+          - "r6g.xlarge"
+          - "r7g.large"
+          - "r7g.xlarge"
+          - "r8g.large"
+          - "r8g.xlarge"
+      taints:
+        - key: node-restriction.kubernetes.io/management
+          effect: NoSchedule
+          value: "true"
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: default-private
+      expireAfter: Never
+  limits:
+    cpu: 30
+  disruption:
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    consolidateAfter: 1h
+    budgets:
+    - nodes: 10%

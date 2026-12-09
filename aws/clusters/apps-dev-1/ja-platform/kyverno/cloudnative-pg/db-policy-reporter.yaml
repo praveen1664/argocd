@@ -1,0 +1,10 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: policy-reporter
+spec:
+  name: policy-reporter
+  owner: policy-reporter
+  databaseReclaimPolicy: retain
+  cluster:
+    name: kyverno-postgresql

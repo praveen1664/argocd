@@ -1,0 +1,90 @@
+# https://gallery.ecr.aws/eks-distro/coredns/coredns
+image:
+  repository: public.ecr.aws/eks-distro/coredns/coredns
+  tag: "v1.12.1-eks-1-33-latest"
+  pullPolicy: Always
+
+hpa:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 6
+
+k8sAppLabelOverride: "kube-dns"
+
+servers:
+- zones:
+  - zone: .
+    use_tcp: false
+  port: 53
+  # -- expose the service on a different port
+  # servicePort: 5353
+  # If serviceType is nodePort you can specify nodePort here
+  # nodePort: 30053
+  # hostPort: 53
+  plugins:
+  - name: log
+    parameters: . {combined}
+    configBlock: |-
+      class denial error
+  - name: errors
+    configBlock: |-
+      consolidate 5m ".* i/o timeout$" warning
+      consolidate 30s "^Failed to .+"
+  # Serves a /health endpoint on :8080, required for livenessProbe
+  - name: health
+    configBlock: |-
+      lameduck 30s
+  # Serves a /ready endpoint on :8181, required for readinessProbe
+  - name: ready
+    parameters: 0.0.0.0:8181
+  # Required to query kubernetes API for data
+  - name: kubernetes
+    parameters: cluster.local in-addr.arpa ip6.arpa
+    configBlock: |-
+      pods insecure
+      fallthrough in-addr.arpa ip6.arpa
+      ttl 30
+  # Serves a /metrics endpoint on :9153, required for serviceMonitor
+  - name: prometheus
+    parameters: 0.0.0.0:9153
+  - name: forward
+    parameters: . 169.254.169.253
+    configBlock: |-
+      max_concurrent 1000
+      except cluster.local
+      policy sequential
+      health_check 2s
+  - name: cache
+    parameters: 30
+  - name: loop
+  - name: reload
+  - name: loadbalance
+
+serviceAccount:
+  create: true
+
+prometheus:
+  monitor:
+    enabled: true
+
+tolerations:
+  - operator: Exists
+
+nodeSelector:
+  dedicated: management
+
+resources:
+  limits:
+    cpu: 100m
+    memory: 128Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+
+readinessProbe:
+  enabled: true
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 10
+  failureThreshold: 10
+  successThreshold: 1

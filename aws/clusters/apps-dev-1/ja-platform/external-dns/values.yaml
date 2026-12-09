@@ -1,0 +1,47 @@
+# -- provider name; for the available providers and how to configure them see [README](https://github.com/kubernetes-sigs/external-dns/blob/master/charts/external-dns/README.md#providers).
+provider:
+  name: cloudflare
+env:
+  - name: CF_API_TOKEN
+    valueFrom:
+      secretKeyRef:
+        name: cloudflare-api-token
+        key: cloudflare-api-token
+
+# -- Interval for DNS updates.
+interval: 1m
+
+# -- How DNS records are synchronized between sources and providers; available values are `sync` & `upsert-only`.
+policy: upsert-only
+
+txtOwnerId: eks-jatproj81-apps-dev-euwe1-1
+
+sources:
+  - service
+  - ingress
+  - kong-tcpingress
+  - gateway-httproute
+  - gateway-tlsroute
+  - gateway-tcproute
+  - gateway-udproute
+
+## - Limit possible target zones by domain suffixes.
+domainFilters:
+- dev-justadvancetechnology.xyz
+
+serviceMonitor:
+  enabled: true
+
+# -- Log level.
+logLevel: info
+
+# -- Log format.
+logFormat: json
+
+tolerations:
+  - key: "node-restriction.kubernetes.io/management"
+    operator: "Exists"
+    effect: "NoSchedule"
+
+nodeSelector:
+  dedicated: management

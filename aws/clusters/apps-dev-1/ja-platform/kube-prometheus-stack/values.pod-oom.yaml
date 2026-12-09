@@ -1,0 +1,18 @@
+defaultAlertLabels:
+  team: ja-platform
+  project: ja-platform
+
+spec:
+  groups:
+  - name: JaPlatform.rules
+    rules:
+    - alert: PodOOMKilled
+      expr: >
+        increase(kube_pod_container_status_restarts_total{container!="", pod!=""}[15m])
+        * on(namespace, pod, container) group_left(reason)
+        kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} >= 2
+      labels:
+        severity: warning
+      annotations:
+        summary: "Pod OOMKilled"
+        description: "The pod `{{ $labels.pod }}` in namespace `{{ $labels.namespace }}` has been OOMKilled 2 times over the last 2h."

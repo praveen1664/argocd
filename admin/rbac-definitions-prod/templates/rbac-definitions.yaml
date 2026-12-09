@@ -1,0 +1,29 @@
+{{- /*
+  Generate RBACDefinitions for each group
+  Each group gets one RBACDefinition containing all role bindings
+*/ -}}
+{{- range .Values.groups }}
+{{- $group := . }}
+---
+apiVersion: rbacmanager.reactiveops.io/v1beta1
+kind: RBACDefinition
+metadata:
+  name: {{ $group }}-group-access
+  labels:
+    app.kubernetes.io/name: rbac-definitions
+    app.kubernetes.io/managed-by: {{ $.Release.Service }}
+    group: {{ $group }}
+rbacBindings:
+{{- range $.Values.defaultRoles }}
+  - name: {{ $group }}-{{ .oidcSuffix }}
+    subjects:
+      - kind: Group
+        {{- /* Group names here are DNS-safe (hyphens); OIDC group names use underscores. */}}
+        name: role_{{ $group | replace "-" "_" }}_{{ .oidcSuffix }}
+    roleBindings:
+      - clusterRole: {{ .clusterRole }}
+        namespaceSelector:
+          matchLabels:
+            group: {{ $group }}
+{{- end }}
+{{- end }}

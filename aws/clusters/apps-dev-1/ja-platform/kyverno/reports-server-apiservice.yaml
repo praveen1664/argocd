@@ -1,0 +1,50 @@
+apiVersion: apiregistration.k8s.io/v1
+kind: APIService
+metadata:
+  name: v1.reports.kyverno.io
+  labels:
+    app.kubernetes.io/managed-by: kyverno-reports-server
+spec:
+  group: reports.kyverno.io
+  version: v1
+  groupPriorityMinimum: 100
+  insecureSkipTLSVerify: true
+  service:
+    name: kyverno-reports-server
+    namespace: kyverno
+    port: 443
+  versionPriority: 100
+---
+apiVersion: apiregistration.k8s.io/v1
+kind: APIService
+metadata:
+  name: v1alpha1.openreports.io
+  labels:
+    app.kubernetes.io/managed-by: kyverno-reports-server
+spec:
+  group: openreports.io
+  version: v1alpha1
+  groupPriorityMinimum: 100
+  insecureSkipTLSVerify: true
+  service:
+    name: kyverno-reports-server
+    namespace: kyverno
+    port: 443
+  versionPriority: 100
+---
+apiVersion: apiregistration.k8s.io/v1
+kind: APIService
+metadata:
+  name: v1alpha2.wgpolicyk8s.io
+  labels:
+    app.kubernetes.io/managed-by: kyverno-reports-server
+spec:
+  group: wgpolicyk8s.io
+  version: v1alpha2
+  groupPriorityMinimum: 100
+  insecureSkipTLSVerify: true
+  service:
+    name: kyverno-reports-server
+    namespace: kyverno
+    port: 443
+  versionPriority: 100

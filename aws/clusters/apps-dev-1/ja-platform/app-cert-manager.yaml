@@ -1,0 +1,39 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: apps-dev-1-jatproj81-cert-manager
+  namespace: argocd
+spec:
+  project: ja-platform
+  sources:
+    - chart: cert-manager
+      repoURL: https://charts.jetstack.io
+      targetRevision: v1.19.4
+      helm:
+        releaseName: cert-manager
+        valueFiles:
+          - $values/aws/clusters/apps-dev-1/ja-platform/cert-manager/values.yaml
+    - repoURL: https://github.com/justadvancetechnology/argocd.git
+      path: aws/clusters/apps-dev-1/ja-platform/cert-manager
+      targetRevision: main
+      ref: values
+  destination:
+    name: eks-jatproj81-apps-dev-euwe1-1
+    namespace: cert-manager
+  syncPolicy:
+    automated:
+      allowEmpty: false
+      selfHeal: true
+      prune: true
+    syncOptions:
+      - CreateNamespace=true
+      - ApplyOutOfSyncOnly=true
+      - PruneLast=true
+      - ServerSideApply=true
+      - FailOnSharedResource=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

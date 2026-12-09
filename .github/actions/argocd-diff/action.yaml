@@ -1,0 +1,287 @@
+name: "ArgoCD Diff Action"
+description: "Runs an ArgoCD diff against changed files in a base folder"
+
+inputs:
+  argocd-host:
+    description: "ArgoCD API hostname"
+    required: true
+  argocd-token:
+    description: "Token used to access ArgoCD"
+    required: true
+  base-folder:
+    description: "Base folder where to look for changed paths"
+    required: true
+  target-revision:
+    description: "Target revision for diffing, probably github.sha. For PRs, make sure it is the MERGE commit!"
+    required: true
+  argocd-version:
+    description: "Version of target ArgoCD (e.g.: 'v2.14.11' or 'auto' to fetch from API). May work, even if there is a skew"
+    required: false
+    default: "auto"
+
+outputs:
+  has-diffs:
+    description: If 'true', there are diffs and an 'argocd-diffs-${base-folder}' artifact should have been uploaded
+    value: ${{ steps.diff-apps.outputs.has-diffs }}
+
+runs:
+  using: "composite"
+  steps:
+# TODO: This is under development, will require ArgoCD >= V3.3, but means one less token
+# TODO: see https://argo-cd.readthedocs.io/en/latest/operator-manual/user-management/github-actions/
+#    - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd  # v8
+#      id: github-auth
+#      with:
+#        # language=javascript
+#        script: |
+#          const token = process.env['ACTIONS_RUNTIME_TOKEN']
+#          const runtimeUrl = process.env['ACTIONS_ID_TOKEN_REQUEST_URL']
+#          core.setOutput('TOKEN', token.trim())
+#          core.setOutput('IDTOKENURL', runtimeUrl.trim())
+#
+#    - name: Obtain access token
+#      id: dex-token
+#      # language="shell script"
+#      run: |
+#        echo "Getting token from GitHub"
+#        ghTokenResponse=$(curl -m 10 -LsSf \
+#          "${{steps.github-auth.outputs.IDTOKENURL}}" \
+#          -H "Authorization: bearer  ${{steps.github-auth.outputs.TOKEN}}" \
+#          -H "Accept: application/json; api-version=2.0" \
+#          -H "Content-Type: application/json" \
+#          -d "{}" \
+#        )
+#        ghToken=$(echo "$ghTokenResponse" | jq -r .value)
+#        echo "::add-mask::$ghToken"
+#
+#        # Fetch dex token
+#        dexUrl="https://${{ inputs.argocd-host }}/api/dex/token"
+#        echo "Getting access token from Dex: $dexUrl"
+#        dexTokenResponse=$(curl -m 10 -LsSf \
+#            "$dexUrl" \
+#            --user argo-cd-cli: \
+#            --data-urlencode "connector_id=github-actions" \
+#            --data-urlencode "grant_type=urn:ietf:params:oauth:grant-type:token-exchange" \
+#            --data-urlencode "scope=openid email profile federated:id" \
+#            --data-urlencode "requested_token_type=urn:ietf:params:oauth:token-type:access_token" \
+#            --data-urlencode "subject_token=$ghToken" \
+#            --data-urlencode "subject_token_type=urn:ietf:params:oauth:token-type:id_token")
+#        dexToken=$(echo "$dexTokenResponse" | jq -r .access_token)
+#
+#        if [ -z "$dexToken" ]; then
+#          echo "::error::No token found in dex response"
+#          exit 1
+#        fi
+#
+#        echo "::add-mask::$(echo "$dexToken" | base64 -w0)"
+#        echo "::add-mask::$dexToken"
+#        echo "dex-token=$dexToken" >> "$GITHUB_OUTPUT"
+
+    - name: Changed Folders
+      id: changed-folders
+      uses: tj-actions/changed-files@24d32ffd492484c1d75e0c0b894501ddb9d30d62  # v47
+      with:
+        use_rest_api: "true"
+        dir_names: "true"
+        dir_names_exclude_current_dir: "true"
+        files: "${{ inputs.base-folder }}/**"
+
+    - name: Fetch ArgoCD Version
+      id: argocd-version
+      env:
+        ARGOCD_HOST: "${{ inputs.argocd-host }}"
+        ARGOCD_VERSION_INPUT: "${{ inputs.argocd-version }}"
+      shell: bash
+      # language="shell script"
+      run: |
+        if [ "$ARGOCD_VERSION_INPUT" = "auto" ]; then
+          echo "Fetching ArgoCD version from API..."
+          version=$(curl -m30 -sSf "https://${ARGOCD_HOST}/api/version" | jq -r '.Version' | grep -oP 'v\d+.\d+.\d+')
+          echo "Detected version: '$version'"
+          if [ -z "$version" ]; then
+            echo '::error::Failed to automatically fetch ArgoCD version from the API'
+            exit 1
+          fi
+          echo "version=$version" >> $GITHUB_OUTPUT
+        else
+          echo "Using provided version: $ARGOCD_VERSION_INPUT"
+          echo "version=$ARGOCD_VERSION_INPUT" >> $GITHUB_OUTPUT
+        fi
+
+    - name: Cache ArgoCD CLI
+      id: cache-argocd
+      uses: actions/cache@v5
+      with:
+        path: ~/.local/bin/argocd
+        key: argocd-${{ steps.argocd-version.outputs.version }}
+
+    - name: Install ArgoCD CLI
+      if: steps.cache-argocd.outputs.cache-hit != 'true'
+      env:
+        ARGOCD_VERSION: "${{ steps.argocd-version.outputs.version }}"
+      shell: bash
+      # language="shell script"
+      run: |
+        mkdir -p ~/.local/bin
+        curl -m30 -LsSf \
+          "https://github.com/argoproj/argo-cd/releases/download/${ARGOCD_VERSION}/argocd-linux-amd64" \
+          -o ~/.local/bin/argocd
+        chmod +x ~/.local/bin/argocd
+        echo "$HOME/.local/bin" >> $GITHUB_PATH
+        ~/.local/bin/argocd version --client
+
+    - name: Install apt dependencies
+      shell: bash
+      # language="shell script"
+      run: |
+        echo "::group::Install apt dependencies"
+        sudo apt-get update -q
+        sudo apt-get install -qy highlight
+        echo "::endgroup::"
+
+    - name: Diff ArgoCD Changed Apps
+      if: steps.changed-folders.outputs.any_modified == 'true'
+      id: diff-apps
+      env:
+        ARGOCD_SERVER: "${{ inputs.argocd-host }}"
+        ARGOCD_AUTH_TOKEN: "${{ inputs.argocd-token }}"
+        ARGOCD_OPTS: --grpc-web
+        ALL_MODIFIED_FOLDERS: ${{ steps.changed-folders.outputs.all_changed_and_modified_files }}
+        TARGET_REVISION: "${{ inputs.target-revision }}"
+        GITHUB_REPOSITORY: "${{ github.repository }}"
+        HAS_DIFFS: ${{ steps.changed-folders.outputs.any_modified }}
+      shell: bash
+      # language="shell script"
+      run: |
+        if [ "$HAS_DIFFS" != 'true' ]; then
+          echo "has-diffs=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        argocd app list --output json > /tmp/apps.json
+        apps=$(jq 'map({
+          name: .metadata.name,
+          kind: (if .spec.sources then "multi" else "single" end),
+          sources: ([.spec.source] + (.spec.sources // []) | map(select(. != null))),
+          destination: .spec.destination.name
+        })' /tmp/apps.json)
+
+        export KUBECTL_EXTERNAL_DIFF="diff -N -u"
+        currentRepo="https://github.com/$GITHUB_REPOSITORY.git"
+        diffExitCode=42
+        mkdir -p apps-changed
+        mkdir -p /tmp/apps-changed
+
+        resolvedPaths=()
+        for path in ${ALL_MODIFIED_FOLDERS}; do
+          resolvedPaths+=("$path")
+
+          parentPath=$(dirname "$path")
+          if find "$parentPath" -maxdepth 1 \( -name 'Chart.y*ml' -o -name 'kustomization.y*ml' \) | grep -q .; then
+            resolvedPaths+=("$parentPath")
+          fi
+        done
+        readarray -t resolvedPaths < <(printf '%s\n' "${resolvedPaths[@]}" | sort -u)
+
+        for path in "${resolvedPaths[@]}"; do
+          echo "::debug::Checking path $path"
+          matches=$(echo "$apps" | jq -c --arg path "$path" '
+            .[]
+            | select(.sources | any(.path == $path))
+          ')
+
+          echo "::debug::Matches are: $matches"
+          if [ -z "$matches" ]; then
+            continue
+          fi
+
+          hasDiffs=true
+
+          echo "$matches" | while read -r match; do
+            name=$(echo "$match" | jq -r '.name')
+            kind=$(echo "$match" | jq -r '.kind')
+            destination=$(echo "$match" | jq -r '.destination')
+
+            echo "::debug::Match $name is of kind $kind"
+
+            diffOutputFile="/tmp/apps-changed/${name}.txt"
+            if [ -f "$diffOutputFile" ]; then
+              echo "::debug::App $name already has a diff at $diffOutputFile, skipping"
+              continue
+            fi
+
+            if [ "$kind" = "single" ]; then
+              set +e
+              argocd app diff "$name" \
+                --revision "$TARGET_REVISION" \
+                --diff-exit-code "$diffExitCode" \
+                --server-side-diff \
+                > "$diffOutputFile" 2>&1
+              resultCode=$?
+              set -e
+            else
+              flags=()
+              i=1  # --source-positions starts counting at 1
+              while read -r src; do
+                repo=$(echo "$src" | jq -r '.repoURL // empty')
+
+                if [ "$repo" = "$currentRepo" ]; then
+                  flags+=( "--revisions" "$TARGET_REVISION" "--source-positions" "$i" )
+                fi
+
+                i=$((i+1))
+              done < <(echo "$match" | jq -c '.sources[]')
+
+              echo "::debug::Running diff for multi-source with flags ${flags[@]}"
+
+              set +e
+              argocd app diff "$name" \
+                --diff-exit-code "$diffExitCode" \
+                --server-side-diff \
+                "${flags[@]}" \
+                > "$diffOutputFile" 2>&1
+              resultCode=$?
+              set -e
+            fi
+
+            outputFile="apps-changed/${name}.diff"
+            {
+              printf "destination=%s\n" "$destination"
+              if [ "$resultCode" = "$diffExitCode" ]; then
+                printf "type=diff\n"
+                printf -- "---\n"
+                cat "/tmp/apps-changed/${name}.txt"
+                hasDiffs=true
+              elif [ "$resultCode" = "0" ]; then
+                printf "type=no-diff\n"
+                printf -- "---\n"
+              elif grep -q 'admission webhook .* denied the request' "/tmp/apps-changed/${name}.txt"; then
+                printf "type=admission-blocked\n"
+                printf -- "---\n"
+                grep 'admission webhook' "/tmp/apps-changed/${name}.txt" | jq -r .msg | grep -oP '(?<=serverSideDiff error: ).*' \
+                  || cat "/tmp/apps-changed/${name}.txt"
+              elif grep -q 'app path does not exist' "/tmp/apps-changed/${name}.txt" \
+                && [ ! -d "$path" ]; then
+                printf "type=deleted\n"
+                printf -- "---\n"
+              else
+                printf "type=error\n"
+                printf -- "---\n"
+                cat "/tmp/apps-changed/${name}.txt"
+              fi
+            } > "$outputFile"
+            echo "::group::Application $name"
+            highlight -O ansi "$outputFile"
+            echo "::endgroup::"
+            echo
+          done
+        done
+
+        echo "has-diffs=$hasDiffs" >> "$GITHUB_OUTPUT"
+
+    - name: Upload ArgoCD Diff Artifacts
+      uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+      with:
+        name: argocd-diffs-${{ inputs.base-folder }}
+        path: apps-changed/
+        if-no-files-found: ignore

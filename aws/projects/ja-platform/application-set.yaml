@@ -1,0 +1,51 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: ja-platform-apps
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - list:
+        elements:
+          - cluster: "tools-prod-1"
+          - cluster: "apps-dev-1"
+          - cluster: "apps-staging-1"
+          - cluster: "apps-prod-1"
+          - cluster: "charlie-romeo-prod"
+  template:
+    metadata:
+      name: "{{ .cluster }}-jatproj81"
+      namespace: argocd
+    spec:
+      project: ja-platform
+      source:
+        repoURL: https://github.com/justadvancetechnology/argocd.git
+        targetRevision: main
+        path: "aws/clusters/{{ .cluster }}/ja-platform"
+      destination:
+        name: "in-cluster"
+      syncPolicy:
+        automated:
+          allowEmpty: false
+          selfHeal: true
+          prune: true
+        syncOptions:
+          - CreateNamespace=true
+          - ApplyOutOfSyncOnly=true
+          - ServerSideApply=true
+          - PruneLast=true
+          - FailOnSharedResource=true
+        retry:
+          limit: 3
+          backoff:
+            duration: 5s
+            factor: 2
+            maxDuration: 3m
+  syncPolicy:
+    applicationsSync: create-update
+    preserveResourcesOnDeletion: false

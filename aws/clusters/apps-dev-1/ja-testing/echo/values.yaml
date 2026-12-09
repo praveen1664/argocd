@@ -1,0 +1,58 @@
+nameOverride: "echo"
+
+replicaCount: 2
+deployment:
+  enabled: true
+
+image:
+  repository: justadvancetechnology.jfrog.io/ja-oci-remote-dockerhub/mendhak/http-https-echo
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  ports:
+   - name: http
+     port: 8080
+     protocol: TCP
+
+serviceMonitor:
+  enabled: false
+
+serviceAccount:
+  create: true
+
+HTTPRoute:
+  enabled: true
+  annotations:
+    external-dns.alpha.kubernetes.io/cloudflare-proxied: "true"
+  parentRefs:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    name: gateway
+    namespace: istio-ingress
+  hostnames:
+    - testing-echo.dev-justadvancetechnology.xyz
+    - "*.subdomain.dev-justadvancetechnology.xyz"
+    - "subdomain.dev-justadvancetechnology.xyz"
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /api
+    filters:
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          type: ReplacePrefixMatch
+          replacePrefixMatch: /
+    backendRefs:
+    - port: 8080
+
+nodeSelector:
+  dedicated: workloads-amd64
+
+tolerations:
+  - key: "node-restriction.kubernetes.io/workloads-amd64"
+    operator: "Exists"
+    effect: "NoSchedule"

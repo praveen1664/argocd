@@ -1,0 +1,76 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: ja-testing
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/justadvancetechnology/argocd.git
+        revision: main
+        directories:
+          - path: aws/clusters/apps-dev-1/ja-testing/*
+        values:
+          clusterName: "eks-jatproj81-apps-dev-euwe1-1"
+          clusterAlias: "apps-dev-1"
+    - git:
+        repoURL: https://github.com/justadvancetechnology/argocd.git
+        revision: main
+        directories:
+          - path: aws/clusters/apps-staging-1/ja-testing/*
+        values:
+          clusterName: "eks-jatproj81-apps-staging-euwe1-1"
+          clusterAlias: "apps-stg-1"
+    - git:
+        repoURL: https://github.com/justadvancetechnology/argocd.git
+        revision: main
+        directories:
+          - path: aws/clusters/apps-prod-1/ja-testing/*
+        values:
+          clusterName: "eks-jatproj81-apps-prod-euwe1-1"
+          clusterAlias: "apps-prd-1"
+  template:
+    metadata:
+      name: "{{ .values.clusterAlias }}-jatproj81-{{ .path.basename }}"
+      namespace: argocd
+    spec:
+      project: "ja-testing"
+      source:
+        repoURL: https://github.com/justadvancetechnology/argocd.git
+        targetRevision: main
+        path: "{{.path.path}}"
+      destination:
+        name: "{{ .values.clusterName }}"
+        namespace: "ja-testing"
+      syncPolicy:
+        managedNamespaceMetadata:
+          labels:
+            justadvancetechnology.io/team: ja-bros
+            justadvancetechnology.io/group: ja
+            justadvancetechnology.io/project-code: JAT-DVO-01
+            justadvancetechnology.io/platform: aws
+            team: ja-bros
+            ProjectCode: JAT-DVO-01
+        automated:
+          allowEmpty: false
+          selfHeal: true
+          prune: true
+        syncOptions:
+          - CreateNamespace=true
+          - ApplyOutOfSyncOnly=true
+          - ServerSideApply=true
+          - PruneLast=true
+          - FailOnSharedResource=true
+        retry:
+          limit: 3
+          backoff:
+            duration: 5s
+            factor: 2
+            maxDuration: 3m
+  syncPolicy:
+    preserveResourcesOnDeletion: false

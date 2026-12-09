@@ -1,0 +1,261 @@
+name: ArgoCD Diff
+
+on:
+  pull_request:
+
+jobs:
+  initial-comment:
+    name: "Post Initial Comment"
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Comment Pull Request
+        uses: thollander/actions-comment-pull-request@24bffb9b452ba05a4f3f77933840a6a841d1b32b
+        with:
+          comment-tag: diffs
+          message: |
+            # Diff Running
+            The ArgoCD diff for this PR is running, this comment will be updated with the results shortly.
+            Please wait! :coffee:
+
+  aws:
+    name: "AWS ArgoCD Diff"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      has-diffs: ${{ steps.diff.outputs.has-diffs }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+
+      - name: Run ArgoCD diff (AWS)
+        uses: ./.github/actions/argocd-diff
+        id: diff
+        with:
+          argocd-host: "argocd.aws.justadvancetechnology.dev"
+          argocd-token: ${{ secrets.ARGOCD_TOKEN_AWS }}
+          base-folder: aws
+          target-revision: ${{ github.sha }}
+
+  ovh:
+    name: "OVH ArgoCD Diff"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      has-diffs: ${{ steps.diff.outputs.has-diffs }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+
+      - name: Run ArgoCD diff (OVH)
+        uses: ./.github/actions/argocd-diff
+        id: diff
+        with:
+          argocd-host: "argocd.ovh.justadvancetechnology.dev"
+          argocd-token: ${{ secrets.ARGOCD_TOKEN_OVH }}
+          base-folder: ovh
+          target-revision: ${{ github.sha }}
+
+  post-comment:
+    name: "Post Comment"
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    needs: [aws, ovh]
+    steps:
+      - name: Download AWS diff
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        if: needs.aws.outputs.has-diffs == 'true'
+        with:
+          name: argocd-diffs-aws
+          path: diffs/aws
+
+      - name: Download OVH diff
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        if: needs.ovh.outputs.has-diffs == 'true'
+        with:
+          name: argocd-diffs-ovh
+          path: diffs/ovh
+
+      - name: Format comment
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        # language="shell script"
+        run: |
+          get_label() {
+            local file="$1"
+            local key="$2"
+            awk -F= -v k="$key" '
+              /^---$/ { exit }
+              $1 == k { print $2 }
+            ' "$file"
+          }
+
+          get_content() {
+            local file="$1"
+            awk '
+              found { print; next }
+              /^---$/ { found=1 }
+            ' "$file"
+          }
+
+          basename_no_ext() {
+            local f="$1"
+            local base
+            base=$(basename "$f")
+            echo "${base%.*}"
+          }
+
+          print_summary_line() {
+            local diffFile="$1"
+            local argoBaseUrl="$2"
+
+            local appName type
+            appName="$(basename_no_ext "$diffFile")"
+            type="$(get_label "$diffFile" type)"
+
+            local appLink="${argoBaseUrl}/applications/${appName}"
+
+            case "$type" in
+              diff)              printf -- '- [**%s**](%s) _(changed)_\n'             "$appName" "$appLink" ;;
+              no-diff)           printf -- '- [**%s**](%s) _(no changes)_\n'          "$appName" "$appLink" ;;
+              deleted)           printf -- '- [**%s**](%s) _(deleted)_\n'             "$appName" "$appLink" ;;
+              admission-blocked) printf -- '- [**%s**](%s) _(admission blocked)_\n'   "$appName" "$appLink" ;;
+              error)             printf -- '- [**%s**](%s) _(error)_\n'               "$appName" "$appLink" ;;
+              *)                 printf -- '- [**%s**](%s) _(unknown)_\n'             "$appName" "$appLink" ;;
+            esac
+          }
+
+          print_diff_md() {
+            local diffFile="$1"
+            local argoBaseUrl="$2"
+
+            local appName type content
+            appName="$(basename_no_ext "$diffFile")"
+            type="$(get_label "$diffFile" type)"
+            destination="$(get_label "$diffFile" destination)"
+            content="$(get_content "$diffFile")"
+
+            if [ "$destination" = "in-cluster" ]; then
+              destination="tools-prod-1"
+            fi
+
+            local appLink="${argoBaseUrl}/applications/${appName}"
+
+            case "$type" in
+              diff)
+                printf '<details open><summary><b><a href="%s">%s</a></b> | Cluster %s</summary>\n' "$appLink" "$appName" "$destination"
+                printf '\n'
+                printf '```diff\n'
+                printf '%s\n' "$content"
+                printf '```\n'
+                printf '\n'
+                printf '</details>\n'
+              ;;
+              no-diff)
+                printf '<details><summary><b><a href="%s">%s</a> <i>(no changes)</i> | Cluster %s</b></summary>\n' "$appLink" "$appName" "$destination"
+                printf '\n'
+                printf '> There was no diff generated by ArgoCD for this Application. If you expected something, then there might be something wrong.\n'
+                printf '\n'
+                printf '</details>\n'
+              ;;
+              deleted)
+                printf '<details open><summary><b><a href="%s">%s</a> <i>(deleted)</i> | Cluster %s</b></summary>\n' "$appLink" "$appName" "$destination"
+                printf '\n'
+                printf 'The source path for this Application no longer exists. Merging this PR will cause the Application and all its resources to be <b>deleted</b>.\n'
+                printf 'Note: you may have to manually perform a Sync with Prune enabled in ArgoCD for all the resources to be cleaned up.\n'
+                printf '\n'
+                printf '</details>\n'
+              ;;
+              admission-blocked)
+                printf '<details open><summary><b><a href="%s">%s</a> <i>(admission blocked)</i> | Cluster %s</b></summary>\n' "$appLink" "$appName" "$destination"
+                printf '\n'
+                printf 'An admission webhook rejected this sync. Merging this PR will cause a sync failure. Reason:\n'
+                printf '```\n'
+                printf '%s\n' "$content"
+                printf '```\n'
+                printf '</details>\n'
+              ;;
+              error)
+                printf '<details><summary open><b><a href="%s">%s</a> <i>(error)</i> | Cluster %s</b></summary>\n' "$appLink" "$appName" "$destination"
+                printf '\n'
+                printf 'There was some kind of error running the diff for this Application. Check the logs for more details.\n'
+                printf 'The output for the command was:\n'
+                printf '```\n'
+                printf '%s\n' "$content"
+                printf '```\n'
+                printf '\n'
+                printf '</details>\n'
+              ;;
+            esac
+          }
+
+          commentFile="comment.md"
+          {
+            if [ -n "$(find diffs/aws -maxdepth 0 -not -empty)" ]; then
+              printf '# Diff AWS\n'
+
+              for diffFile in diffs/aws/*; do
+                echo "::debug::Processing AWS diff file $diffFile" >&2
+                print_diff_md "$diffFile" "https://argocd.aws.justadvancetechnology.dev"
+              done
+            fi
+
+            if [ -n "$(find diffs/ovh -maxdepth 0 -not -empty)" ]; then
+              printf '\n# Diff OVH\n'
+
+              for diffFile in diffs/ovh/*; do
+                echo "::debug::Processing OVH diff file $diffFile" >&2
+                print_diff_md "$diffFile" "https://argocd.ovh.justadvancetechnology.dev"
+              done
+            fi
+          } > "$commentFile"
+
+          echo "::debug::Comment file after diff processing"
+          sed 's/^/::debug::/' < "$commentFile"
+
+          if [ ! -s "$commentFile" ]; then
+            {
+              printf '# No Application changes\n'
+              printf 'No folders used by an Application were detected in this Pull Request.\n'
+              printf '> [!NOTE]\n'
+              printf '> Please double check the results! This check might not be perfect and could have missed folders!\n'
+              printf '> If this is a new Application, this is expected.\n'
+            } > "$commentFile"
+          fi
+
+          # We need to leave some space for the comment tag, thus we can't use 2^16
+          if [ "$(wc -c "$commentFile" | awk '{print $1}')" -gt 65000 ]; then
+            {
+              printf '# Changes Too Long\n'
+              printf "The changes for this Pull Request exceed GitHub's maximum comment size limit, and thus can't be displayed.\n"
+              printf 'Please check the [logs for this execution run](%s) for the diffs!\n\n' "$RUN_URL"
+
+              if [ -n "$(find diffs/aws -maxdepth 0 -not -empty)" ]; then
+                printf '## Results AWS\n'
+                for diffFile in diffs/aws/*; do
+                  print_summary_line "$diffFile" "https://argocd.aws.justadvancetechnology.dev"
+                done
+                printf '\n'
+              fi
+
+              if [ -n "$(find diffs/ovh -maxdepth 0 -not -empty)" ]; then
+                printf '## Results OVH\n'
+                for diffFile in diffs/ovh/*; do
+                  print_summary_line "$diffFile" "https://argocd.ovh.justadvancetechnology.dev"
+                done
+              fi
+            } > "$commentFile"
+          fi
+
+          echo "::debug::Resulting comment file is:"
+          sed 's/^/::debug::/' < "$commentFile"
+
+      - name: Comment Pull Request
+        uses: thollander/actions-comment-pull-request@24bffb9b452ba05a4f3f77933840a6a841d1b32b
+        with:
+          comment-tag: diffs
+          file-path: comment.md

@@ -1,0 +1,11 @@
+**/clusters/**/charts
+**/.DS_Store
+
+*.pyc
+
+.idea/
+.charts/
+
+.serena
+
+.tmp

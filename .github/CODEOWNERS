@@ -1,0 +1,93 @@
+# CODEOWNERS for the project
+# Format: path/to/directory @justadvancetechnology/team
+#
+# Teams are specified based on the project name pattern: team-project
+# For a project named team-project, the owners will be role_team_developer and role_team_devops
+
+#####################################################################
+# Global ownership
+#####################################################################
+* @justadvancetechnology/role_ja_platform_devops
+
+#####################################################################
+# Team-specific ownership rules
+#####################################################################
+
+# Ja Shared
+*/projects/ja-* @justadvancetechnology/role_ja_devops
+*/clusters/apps-*/ja-* @justadvancetechnology/role_ja_devops @justadvancetechnology/role_ja_developer
+*/clusters/apps-prod-*/ja-* @justadvancetechnology/role_ja_devops
+
+# Ja Platform
+*/clusters/tools-*/ @justadvancetechnology/role_ja_platform_devops
+*/projects/ja-platform @justadvancetechnology/role_ja_platform_devops
+*/clusters/*/ja-platform @justadvancetechnology/role_ja_platform_devops
+
+# Ja AI Platform
+*/projects/ja-ai-platform @justadvancetechnology/role_ja_platform_devops
+*/clusters/*/ja-ai-platform @justadvancetechnology/role_ja_platform_devops
+
+# Ja Bros
+*/projects/ja-bros @justadvancetechnology/role_ja_bros
+*/clusters/*/ja-bros @justadvancetechnology/role_ja_bros
+
+# Echo Shared
+*/projects/echo-* @justadvancetechnology/role_echo_devops
+*/clusters/apps-*/echo-* @justadvancetechnology/role_echo_devops @justadvancetechnology/role_echo_developer
+*/clusters/apps-prod-*/echo-* @justadvancetechnology/role_echo_devops
+
+# Core Shared
+*/projects/core-* @justadvancetechnology/role_advancetechie2_devops
+*/clusters/apps-*/core-* @justadvancetechnology/role_advancetechie2_devops @justadvancetechnology/role_advancetechie2_developer
+*/clusters/apps-prod-*/core-* @justadvancetechnology/role_advancetechie2_devops
+
+# Bravo Shared
+*/projects/bravo-* @justadvancetechnology/role_bravo_devops
+*/clusters/apps-*/bravo-* @justadvancetechnology/role_bravo_devops @justadvancetechnology/role_bravo_developer
+*/clusters/apps-prod-*/bravo-* @justadvancetechnology/role_bravo_devops
+
+# Modular Shared
+*/projects/advancetechie3-* @justadvancetechnology/role_advancetechie3_devops
+*/clusters/apps-*/advancetechie3-* @justadvancetechnology/role_advancetechie3_devops @justadvancetechnology/role_advancetechie3_developer
+*/clusters/apps-prod-*/advancetechie3-* @justadvancetechnology/role_advancetechie3_devops
+
+# Alpha Shared
+*/projects/alpha-* @justadvancetechnology/role_alpha_devops @justadvancetechnology/role_alpha_lima_developer @justadvancetechnology/role_alpha_mike_developer
+*/clusters/apps-*/alpha-* @justadvancetechnology/role_alpha_devops @justadvancetechnology/role_alpha_developer @justadvancetechnology/role_alpha_lima_developer @justadvancetechnology/role_alpha_mike_developer
+*/clusters/apps-prod-*/alpha-* @justadvancetechnology/role_alpha_devops @justadvancetechnology/role_alpha_lima_developer @justadvancetechnology/role_alpha_mike_developer
+
+# PMO Shared
+*/projects/advancetechie1-* @justadvancetechnology/role_advancetechie1_devops
+*/clusters/apps-*/advancetechie1-* @justadvancetechnology/role_advancetechie1_devops @justadvancetechnology/role_advancetechie1_developer
+*/clusters/apps-prod-*/advancetechie1-* @justadvancetechnology/role_advancetechie1_devops
+
+# TFH Backup
+*/projects/tfh-backup @justadvancetechnology/role_tfh_backup_devops
+*/clusters/apps-*/tfh-backup/ @justadvancetechnology/role_tfh_backup_devops
+*/clusters/apps-prod-*/tfh-backup/ @justadvancetechnology/role_tfh_backup_devops
+
+# Research Shared
+*/projects/research-* @justadvancetechnology/role_advancetechie7_devops
+*/clusters/apps-*/research-* @justadvancetechnology/role_advancetechie7_devops @justadvancetechnology/role_advancetechie7_developer
+*/clusters/apps-prod-*/research-* @justadvancetechnology/role_advancetechie7_devops
+
+# Catalyst Shared
+*/projects/research-hotel-preconfer @justadvancetechnology/role_advancetechie2_devops
+*/clusters/apps-*/research-hotel-preconfer @justadvancetechnology/role_advancetechie2_devops @justadvancetechnology/role_advancetechie2_developer
+*/clusters/apps-prod-*/research-hotel-preconfer @justadvancetechnology/role_advancetechie2_devops
+
+# Operations Shared
+*/projects/operations-* @justadvancetechnology/role_operations_devops
+*/clusters/apps-*/operations-* @justadvancetechnology/role_operations_devops @justadvancetechnology/role_operations_developer
+*/clusters/apps-prod-*/operations-* @justadvancetechnology/role_operations_devops
+
+#####################################################################
+# Old projects (to be migrated)
+#####################################################################
+# Lima
+*/projects/lima/ @justadvancetechnology/role_alpha_lima_developer @justadvancetechnology/role_alpha_lima_devops
+*/clusters/apps-*/lima/ @justadvancetechnology/role_alpha_lima_developer @justadvancetechnology/role_alpha_lima_devops
+
+# Ja Validator
+*/projects/mon-val/ @justadvancetechnology/role_ja_devops
+*/clusters/apps-*/mon-val/ @justadvancetechnology/role_ja_devops

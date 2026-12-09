@@ -1,0 +1,33 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: apps-dev-1-jatproj81-metrics-server
+  namespace: argocd
+spec:
+  project: ja-platform
+  sources:
+    - chart: metrics-server
+      repoURL: https://kubernetes-sigs.github.io/metrics-server
+      targetRevision: 3.13.0
+      helm:
+        releaseName: metrics-server
+  destination:
+    name: eks-jatproj81-apps-dev-euwe1-1
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      allowEmpty: false
+      selfHeal: true
+      prune: true
+    syncOptions:
+      - CreateNamespace=true
+      - ApplyOutOfSyncOnly=true
+      - PruneLast=true
+      - ServerSideApply=true
+      - FailOnSharedResource=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
